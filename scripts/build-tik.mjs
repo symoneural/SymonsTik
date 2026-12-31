@@ -21,7 +21,8 @@ function run(command, args, hint, env = process.env) {
   }
 }
 
-// Keep this machine's folder names out of the binary, so the same source builds the same file anywhere.
+// Keep this machine's folder names out of the binary. Builds from two folders still differ in
+// function order, because cargo derives symbol names from where a path dependency sits.
 const flags = process.env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? process.env.RUSTFLAGS?.split(/\s+/).filter(Boolean) ?? [];
 const cargoHome = process.env.CARGO_HOME ?? path.join(os.homedir(), ".cargo");
 flags.push(`--remap-path-prefix=${root}=.`, `--remap-path-prefix=${cargoHome}=cargo`);
