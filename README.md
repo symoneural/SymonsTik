@@ -12,30 +12,37 @@ SymonsTik is an extension for Antigravity IDE and VS Code. It counts tokens with
 - **Searches your organization's code.** With "Org code search" on, matching code from the `symon-filter` index is sent along with each message.
 - **Edits with your approval.** A proposed edit opens as a diff. Nothing changes until you accept it.
 
-## Install
+## Run GPT-6.3 Astra in Antigravity IDE
 
-Build the extension. This needs Node.js 22 or later, Rust with the WebAssembly target, and `python3`:
+1. Use your existing `OPENAI_API_KEY` export. If you keep it in `~/.bashrc`, open a fresh Bash terminal outside the IDE. Check what child processes inherit without printing the key.
+
+   ```bash
+   bash -c '[[ -n "$OPENAI_API_KEY" ]]' && echo "Key exported" || echo "Check the export in ~/.bashrc"
+   ```
+
+2. Fully quit Antigravity IDE. When the check says **Key exported**, launch the IDE from that same terminal using your IDE launcher, for example `antigravity-ide .` if installed. An integrated terminal can see the key even when the editor started without it.
+3. Press **Ctrl+Shift+P**, run **Extensions: Install from VSIX...**, and choose the SymonsTik `.vsix` file. Reload the window if prompted. If you need to build the file, see below.
+4. Run **SymonsTik: Test GPT-6.3 Astra** from the Command Palette. This optional check sends a small billed request with a fixed prompt, no files, no chat history and no tools. It checks the streamed reply and model ID. Success shows **GPT-6.3 Astra connected** and the token counts.
+5. Open **SymonsTik** in the side bar. Select `gpt-6.3-astra` to send to OpenAI alone. **All** sends to multiple providers. Leave **Org code search** off to exclude search results. Check the file chips before sending. Click the open file's name to leave it out.
+
+If the check fails, **401** means the API rejected the key. For **403** or **404**, check your API project and model access. For **429**, check whether the message indicates a rate limit or exhausted quota. If you use other OpenAI-compatible services, check whether `OPENAI_BASE_URL` overrides the SDK's default endpoint.
+
+The extension reads exported variables from its host process. It never sources your shell profile. Keep keys out of the repo and chat. Claude is optional and uses `ANTHROPIC_API_KEY`. Symon needs no cloud key.
+
+## Build from source
+
+Use Node.js 22 or later, Rust with the WebAssembly target, and `python3`. In an existing checkout, start at the submodule command from the repo root on the branch you want to build.
 
 ```bash
-git clone --recurse-submodules --shallow-submodules https://github.com/symoneural/SymonsTik
+git clone https://github.com/symoneural/SymonsTik
 cd SymonsTik
+git submodule update --init --recursive --depth 1
 rustup target add wasm32-unknown-unknown
-npm install
+npm ci
 npm run package
 ```
 
 In the IDE, open the Command Palette, run **Extensions: Install from VSIX...**, and choose `symonstik.vsix`. The SymonsTik icon appears in the side bar.
-
-## Keys for Claude and OpenAI
-
-Add either or both to `~/.bashrc`, then quit the IDE completely and reopen it:
-
-```bash
-export OPENAI_API_KEY="..."      # GPT-6.3 Astra
-export ANTHROPIC_API_KEY="..."   # Claude
-```
-
-If a model still says "not ready", start the IDE from a terminal so that it picks up your shell's environment. Symon needs no key.
 
 ## Symon
 
@@ -73,12 +80,12 @@ The extension is compiled straight from three forks, linked as submodules:
 
 Edit the code in a fork's folder, run `npm run package`, and install the new `symonstik.vsix`. To save a change, commit and push inside the fork's folder first, then commit the updated `sdks/` pointer here.
 
-`npm test` checks the tokenizer against token lists produced by reference tiktoken.
+`npm test` checks the tokenizer against reference tiktoken and tests API key handling without calling a model.
 
 ## Good to know
 
 - Attached files, search results and the conversation go to Anthropic or OpenAI when you pick one of their models, and API use is billed to your key. With Symon, they stay on your machines.
-- Files that usually hold secrets, such as `.env` and private keys, are not sent just because they are open.
+- The panel skips common shell profiles (including `.bashrc`), `.env` files and private keys when attaching the open file. It blocks messages, attachments and search results containing the exact value of either configured API key. Review other secrets yourself.
 - A model can edit only files you attached, or create new ones in the workspace. It can't run commands.
 - A smaller model may send a whole file back in place of one change. You see that as a diff first, like any edit, and it is refused when the model saw only part of the file.
 - Stopping Symon while it streams ends its `symon-stdio` process, because the engine has no other way to cancel. It reloads on the next message. The model manager can't cancel at all, so a stopped message finishes in the background before the next one is sent.

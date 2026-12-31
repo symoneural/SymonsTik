@@ -17,6 +17,8 @@ export interface Request {
   provider: Provider;
   model: string;
   effort?: Effort;
+  maxOutputTokens?: number;
+  maxRetries?: number;
   system: string;
   /** The system prompt to use where tools can't run. */
   plainSystem?: string;
@@ -26,18 +28,53 @@ export interface Request {
   signal: AbortSignal;
   onText(delta: string): void;
 }
-export interface Usage { input: number; output: number; detail?: string }
+export interface Usage { input: number; output: number; detail?: string; model?: string }
 
 const MAX_STEPS = 100;
-export const KEY_NAME: Record<CloudProvider, string> = { claude: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" };
-export const hasKey = (p: CloudProvider) => Boolean(process.env[KEY_NAME[p]]);
+const KEY_NAME: Record<CloudProvider, string> = { claude: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" };
+export const hasKey = (p: CloudProvider) => Boolean(process.env[KEY_NAME[p]]?.trim());
+export const keyHint = (p: CloudProvider) =>
+  `The editor can't see ${KEY_NAME[p]}. Fully quit the IDE and launch it from a terminal where the variable is exported.`;
+
+// Keep credentials out of prompts, including manually attached files and selections.
+export function containsKey(text: string): boolean {
+  return Object.values(KEY_NAME).some((name) => {
+    const key = process.env[name]?.trim();
+    return key && text.includes(key);
+  });
+}
+
+export function errorText(e: unknown, provider: Provider): string {
+  if (provider === "openai" && e instanceof OpenAI.APIError) {
+    if (e.status === 401) return "OpenAI rejected OPENAI_API_KEY (401). Check the exported key and restart the IDE.";
+    if (e.status === 403 || e.status === 404) return `OpenAI returned ${e.status}. Check project permissions and model access.`;
+    if (e.status === 429) return e.code === "insufficient_quota"
+      ? "OpenAI API quota exhausted (429). Check your API billing and project limits."
+      : "OpenAI rate limit reached (429). Try again in a moment.";
+  }
+  const message = e instanceof Error ? e.message : "The request failed.";
+  return containsKey(message) ? "The request failed. Error details contained a configured API key." : message;
+}
 
 export async function ask(req: Request): Promise<Usage> {
   if (req.provider === "symon") throw new Error("Symon runs through symon/runtime.ts.");
-  if (!hasKey(req.provider)) {
-    throw new Error(`${KEY_NAME[req.provider]} isn't set. Add it to your shell profile, then quit and reopen the editor.`);
-  }
+  if (!hasKey(req.provider)) throw new Error(keyHint(req.provider));
   return req.provider === "claude" ? askClaude(req) : askOpenAI(req);
+}
+
+// Use the chat streaming path without passing the editor, conversation or edit tool.
+export async function testAstra(signal: AbortSignal): Promise<Usage> {
+  let answer = "";
+  const usage = await ask({
+    provider: "openai", model: "gpt-6.3-astra", effort: "low", maxOutputTokens: 512, maxRetries: 0,
+    system: "This is a connection test.", prompt: "Reply with exactly ASTRA_OK.",
+    history: [], tools: [], signal, onText: (delta) => { answer += delta; },
+  });
+  if (!/^gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/.test(usage.model ?? "")) {
+    throw new Error("The API did not identify the reply as GPT-6.3 Astra. Check OPENAI_BASE_URL.");
+  }
+  if (answer.trim() !== "ASTRA_OK") throw new Error("The API replied without the expected ASTRA_OK text.");
+  return usage;
 }
 
 export async function runTool(req: Request, name: string, input: unknown): Promise<string> {
@@ -97,7 +134,7 @@ async function askClaude(req: Request): Promise<Usage> {
 }
 
 async function askOpenAI(req: Request): Promise<Usage> {
-  const client = new OpenAI();
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY?.trim() });
   const usage = { input: 0, output: 0 };
   const input: OpenAI.Responses.ResponseInput = [
     ...req.history.flatMap((t): OpenAI.Responses.ResponseInput => [
@@ -112,15 +149,16 @@ async function askOpenAI(req: Request): Promise<Usage> {
         model: req.model,
         instructions: req.system,
         input,
+        max_output_tokens: req.maxOutputTokens,
         tools: req.tools.map((t) => ({
           type: "function" as const, name: t.name, description: t.description, parameters: { ...t.parameters }, strict: true,
         })),
-        store: false, // nothing kept on the server, so reasoning travels with the request instead
+        store: false, // Pass encrypted reasoning back with tool results.
         include: ["reasoning.encrypted_content"],
         stream: true,
         ...(req.effort && { reasoning: { effort: req.effort } }),
       },
-      { signal: req.signal },
+      { signal: req.signal, maxRetries: req.maxRetries },
     );
     let response: OpenAI.Responses.Response | undefined;
     for await (const event of stream) {
@@ -137,7 +175,8 @@ async function askOpenAI(req: Request): Promise<Usage> {
       throw new Error(`The model stopped early: ${response.incomplete_details?.reason ?? "unknown reason"}`);
     }
     const calls = response.output.filter((item) => item.type === "function_call");
-    if (!calls.length) return usage;
+    if (!calls.length) return { ...usage, model: response.model };
+    if (!req.tools.length) throw new Error("The API requested an unexpected tool call.");
     input.push(...(response.output as OpenAI.Responses.ResponseInput));
     for (const call of calls) {
       let args: unknown;

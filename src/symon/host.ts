@@ -89,12 +89,12 @@ const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** Starts a program on the engine host: here, or through SSH when the engine is on the other node. */
 export function launch(cfg: Pick<SymonConfig, "ssh">, argv: string[], libDir?: string): ChildProcessWithoutNullStreams {
-  if (cfg.ssh) {
-    const lib = libDir ? `export LD_LIBRARY_PATH=${quote(libDir)}:"\${LD_LIBRARY_PATH:-}"; ` : "";
-    return spawn("ssh", [...SSH_OPTIONS, cfg.ssh, `${lib}exec ${argv.map(quote).join(" ")}`], { stdio: "pipe" });
-  }
   // The engine has no use for cloud keys, so they stay out of its environment.
   const { ANTHROPIC_API_KEY: _a, OPENAI_API_KEY: _o, ...env } = process.env;
+  if (cfg.ssh) {
+    const lib = libDir ? `export LD_LIBRARY_PATH=${quote(libDir)}:"\${LD_LIBRARY_PATH:-}"; ` : "";
+    return spawn("ssh", [...SSH_OPTIONS, cfg.ssh, `${lib}exec ${argv.map(quote).join(" ")}`], { env, stdio: "pipe" });
+  }
   if (libDir) env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH ? `${libDir}:${env.LD_LIBRARY_PATH}` : libDir;
   return spawn(argv[0], argv.slice(1), { env, stdio: "pipe" });
 }

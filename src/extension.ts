@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { Edits, type Proposal } from "./edits";
-import { ask, hasKey, KEY_NAME, type CloudProvider, type Effort, type Provider, type Turn, type Usage } from "./inference";
+import { ask, containsKey, errorText, hasKey, keyHint, testAstra, type CloudProvider, type Effort, type Provider, type Turn, type Usage } from "./inference";
 import type { EngineStatus } from "./symon/engine";
 import { symonConfig, type SymonConfig } from "./symon/host";
 import { Symon } from "./symon/runtime";
@@ -124,11 +124,11 @@ class Chat implements vscode.WebviewViewProvider {
 
   private targets(): Target[] {
     const setting = vscode.workspace.getConfiguration("symonstik");
-    const cloud = (["claude", "openai"] as const).flatMap((provider: CloudProvider) =>
+    const cloud = (["openai", "claude"] as const).flatMap((provider: CloudProvider) =>
       setting.get<string[]>(`${provider}Models`, []).map((model): Target => ({
         id: `${provider}:${model}`, provider, model, label: model, group: provider === "claude" ? "Claude" : "OpenAI",
         ready: hasKey(provider),
-        note: hasKey(provider) ? "" : `${KEY_NAME[provider]} isn't set. Add it to your shell profile, then quit and reopen the editor.`,
+        note: hasKey(provider) ? "" : keyHint(provider),
       })),
     );
     const cfg = this.config();
@@ -229,7 +229,9 @@ class Chat implements vscode.WebviewViewProvider {
     const uri = this.editor?.document.uri;
     if (!uri || uri.scheme !== "file") return undefined;
     // Files that usually hold secrets are only sent when attached on purpose.
-    if (/^\.env|\.(pem|key|p12|pfx)$|^id_(rsa|ed25519|ecdsa)/i.test(path.basename(uri.fsPath))) return undefined;
+    const file = path.basename(uri.fsPath);
+    if (/^\.env|\.(pem|key|p12|pfx)$|^id_(rsa|ed25519|ecdsa)/i.test(file)) return undefined;
+    if (/^\.(bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin)(\.|$)/i.test(file)) return undefined;
     return { label: this.name(uri), uri };
   }
 
@@ -460,6 +462,10 @@ class Chat implements vscode.WebviewViewProvider {
   private async send(text: string, effort?: Effort): Promise<void> {
     const picked = this.picked();
     if (this.running || this.managing || !text.trim() || !picked?.ready) return;
+    if (containsKey(text)) {
+      void vscode.window.showErrorMessage("Message contains a configured API key. Remove it before sending.");
+      return;
+    }
     const targets = picked.provider === "all" ? this.firstReady(this.targets()) : [picked];
     const run = (this.running = new AbortController());
     this.draft = "";
@@ -471,6 +477,7 @@ class Chat implements vscode.WebviewViewProvider {
       // Files the model sees only part of: a selection now, or a file cut to fit Symon's context later.
       const partial = new Set(attached.filter((a) => a.range).map((a) => this.name(a.uri)));
       const parts = await this.parts(attached);
+      if (parts.some((part) => containsKey(part.body))) throw new Error("An attachment contains a configured API key. Remove it before sending.");
       let org = "";
       if (this.orgCode && this.engine?.filterOk) {
         try {
@@ -487,6 +494,7 @@ class Chat implements vscode.WebviewViewProvider {
           this.post({ type: "info", text: (e as Error).message, error: true });
         }
       }
+      if (containsKey(org)) throw new Error("Code search returned a configured API key. Turn off Org code search before sending.");
       // Several models editing the same file at once would collide, so edits are for one model at a time.
       const canEdit = targets.length === 1;
       await Promise.all(targets.map((target) => this.runOne(run, target, text, effort, parts, org, files, partial, canEdit)));
@@ -568,7 +576,7 @@ class Chat implements vscode.WebviewViewProvider {
       this.post({ type: "end", id, note: `${n(usage.input)} tokens in, ${n(usage.output)} out${usage.detail ? ` · ${usage.detail}` : ""}` });
     } catch (e) {
       const stopped = run.signal.aborted;
-      this.post({ type: "end", id, note: stopped ? "Stopped" : (e as Error).message, error: !stopped });
+      this.post({ type: "end", id, note: stopped ? "Stopped" : errorText(e, provider), error: !stopped });
     } finally {
       // New Chat aborts the run, so a stopped answer never lands in the fresh conversation.
       if (!run.signal.aborted && answer.trim()) history.push({ user: text, assistant: answer.trim() });
@@ -576,10 +584,35 @@ class Chat implements vscode.WebviewViewProvider {
   }
 }
 
+async function checkAstra(): Promise<void> {
+  if (!hasKey("openai")) {
+    void vscode.window.showErrorMessage(keyHint("openai"));
+    return;
+  }
+  await vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification, title: "Testing GPT-6.3 Astra…", cancellable: true,
+  }, async (_, token) => {
+    const controller = new AbortController();
+    const cancel = token.onCancellationRequested(() => controller.abort());
+    const timeout = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const usage = await testAstra(controller.signal);
+      void vscode.window.showInformationMessage(`GPT-6.3 Astra connected. ${usage.input} tokens in, ${usage.output} out.`);
+    } catch (e) {
+      if (token.isCancellationRequested) return;
+      void vscode.window.showErrorMessage(controller.signal.aborted ? "Astra test timed out. Check your connection." : errorText(e, "openai"));
+    } finally {
+      clearTimeout(timeout);
+      cancel.dispose();
+    }
+  });
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const chat = new Chat(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("symonstik.chat", chat, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("symonstik.testAstra", checkAstra),
     vscode.commands.registerCommand("symonstik.newChat", () => chat.newChat()),
     vscode.commands.registerCommand("symonstik.attachFile", () => chat.attach(false)),
     vscode.commands.registerCommand("symonstik.attachSelection", () => chat.attach(true)),

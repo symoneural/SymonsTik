@@ -2,7 +2,7 @@
   "name": "symonstik",
   "displayName": "SymonsTik",
   "description": "Count tokens with your tiktoken fork, then run Claude, GPT-6.3 Astra or the Symon engine beside your code.",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "publisher": "symoneural",
   "private": true,
   "repository": {
@@ -44,6 +44,11 @@
       ]
     },
     "commands": [
+      {
+        "command": "symonstik.testAstra",
+        "title": "Test GPT-6.3 Astra",
+        "category": "SymonsTik"
+      },
       {
         "command": "symonstik.newChat",
         "title": "New Chat",
@@ -194,7 +199,7 @@
     "check": "tsc --noEmit",
     "build:tik": "node scripts/build-tik.mjs o200k_base",
     "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --keep-names --external:vscode --outfile=dist/extension.js --metafile=dist/meta.json",
-    "test": "npm run build:tik && esbuild src/tik.ts --bundle --platform=node --format=esm --outfile=dist/test/tik.mjs --log-level=warning && node --test test/*.test.mjs",
+    "test": "npm run build:tik && esbuild src/tik.ts --bundle --platform=node --format=esm --outfile=dist/test/tik.mjs --log-level=warning && esbuild src/inference.ts --bundle --platform=node --outfile=dist/test/inference.cjs --log-level=error && node --test test/*.test.mjs",
     "vscode:prepublish": "npm run check && npm run build:tik && npm run build -- --minify",
     "package": "vsce package --no-dependencies --out symonstik.vsix",
     "notices": "npm run build && node scripts/notices.mjs"

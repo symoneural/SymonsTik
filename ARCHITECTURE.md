@@ -81,6 +81,8 @@ Not yet run: the RTX 5070 Ti and its real models, a real SSH hop between the two
 
 ## 7. Handover notes
 
+- **Astra setup (0.2.2).** Both chat and **SymonsTik: Test GPT-6.3 Astra** use `askOpenAI` in `src/inference.ts`, which passes the extension host's `process.env.OPENAI_API_KEY` directly to the OpenAI client. The command sends one billed streaming request with low effort, a 512-token output limit, no retries, and no editor content, search results, history or tools. It checks the reported model and `ASTRA_OK` reply. For a normal chat, pick `gpt-6.3-astra` in the panel. **All** still compares providers.
+- **Verification.** The packaged panel and command were exercised on Node.js 22 and 24 with simulated API replies, including rejected keys, exhausted quota, an incorrect model and a dropped stream. Run `npm test` for the tokenizer and offline key checks. The live check still needs the user's own editor session.
 - The test stand-ins (a scripted cloud endpoint, a `nvidia-smi` and an `ssh` for a machine with neither) are kept out of this repository on purpose.
 - To give the model manager route streaming and edits, `CHAT` in `symon_model_mgr.py` would need to pass `stream` and `tools` through to `symon-stdio`, and `throughManager` in `src/symon/runtime.ts` would need to read the stream. The own-process route already does both.
 - `gpt-6.3-astra` has no entry in the fork's `tiktoken/model.py`, so its count shows as an estimate. Adding one line there changes that.
