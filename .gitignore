@@ -1,7 +1,4 @@
-__pycache__/
-*.egg-info/
-.venv/
 node_modules/
+dist/
+*.vsix
 .env
-.pytest_cache/
-build/
