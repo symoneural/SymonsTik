@@ -52,7 +52,7 @@ SymonsTik is the IDE side of the SyMoNeuRaL stack: an extension for Antigravity 
 
 ## 4. Symon's two routes
 
-1. **Model manager.** If a daemon holds `/tmp/symon-pipes/model-ctl.fifo` open, a message becomes one `CHAT` command sent with the manager's own `send_fifo_cmd`. The daemon's resident model answers, so nothing is loaded twice. `CHAT` takes messages, `max_tokens` and `temperature` only, so this route has no streaming and no edits.
+1. **Model manager.** If a daemon holds `/tmp/symon-pipes/model-ctl.fifo` open, a message becomes one `CHAT` command sent with the manager's own `send_fifo_cmd`. The daemon's resident model answers, so nothing is loaded twice. `CHAT` takes messages, `max_tokens` and `temperature` only, so this route has no streaming and no edits. The panel's Swap and Context menus send `SWAP`, `LOAD <model> <ctx>` and `AUTO_VRAM`. Before a context change SymonsTik reads `STATUS` and stops if any job holds a VRAM lease, then reads `LLMFIT` and refuses a size above the manager's `recommended_ctx`.
 2. **Own process.** Otherwise SymonsTik starts `symon-stdio -m <gguf> --alias symon -np 1 -c <ctx> -ngl 99 --flash-attn on`, after checking that `SYMON_MIN_FREE_VRAM_MIB` is free. The OpenAI SDK fork builds each chat completion and parses the reply; `src/symon/stdio.ts` carries it as `{"id","op":"chat_completions","body"}` lines.
 
 Four details matter to anyone changing this code:
@@ -73,7 +73,7 @@ Checked on 2026-12-31, on a machine with no GPU:
 - **Tokenizer:** 87,935 tokens over 14 texts matched reference tiktoken 0.14.0 token for token. `npm test` keeps a smaller set of those vectors.
 - **`symon-stdio`:** built for CPU from `SyMonML-PyTorch-Build/engine/cpp/symon_stdio.cpp`, the pinned llama.cpp `b13358` and `symon-arch.patch`, and run with a Qwen3 0.6B GGUF standing in for the 9B model.
 - **Model manager and code search:** the real `symon_model_mgr.py` daemon driving that engine, and the real `symon_filter.py` with an index built by its own `index_org`.
-- **In VS Code 1.151, with the packaged `.vsix`,** 27 checks passed against those three: the token meter, exact and estimated; Symon streaming; an edit the model proposed, reviewed and applied; a prompt cut to fit; a second cut from the engine's own count; "All"; Stop, reload and unload; the manager route with `CHAT` and `SWAP`; and code search. Claude and OpenAI replies in that run were scripted, to exercise the two SDK forks without keys.
+- **In VS Code 1.151, with the packaged `.vsix`,** 33 checks passed against those three: the token meter, exact and estimated; Symon streaming; an edit the model proposed, reviewed and applied; a prompt cut to fit; a second cut from the engine's own count; "All"; Stop, reload and unload; the manager route with `CHAT`, `SWAP`, a context change by `LOAD`, a size refused from `LLMFIT`, `AUTO_VRAM`, and a change refused while a job held a VRAM lease; and code search. Claude and OpenAI replies in that run were scripted, to exercise the two SDK forks without keys. GPU numbers in that run came from a stand-in for `nvidia-smi`, so `AUTO_VRAM`'s closed loop was not exercised against real VRAM.
 - **Path search:** the engine was found under the second folder layout with no settings, and through the model manager's own path.
 - **SSH route:** the Symon runs, outside the editor, through a local stand-in for `ssh` that hands the command to a shell.
 

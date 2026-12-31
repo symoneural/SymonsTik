@@ -230,6 +230,41 @@ export class Symon {
     return `Symon is now ${reply.model ?? key}${ms > 0 ? `, swapped in ${(ms / 1000).toFixed(1)} s` : ""}.`;
   }
 
+  /**
+   * Reloads the model manager's model with another context size. The manager's own VRAM fit
+   * decides what is allowed, and a model that a job has leased VRAM from is left alone.
+   */
+  async resize(want: number | "fit"): Promise<string> {
+    const status = await this.status();
+    const cfg = this.config();
+    if (!status.managerActive) throw new Error("The model manager isn't running, so it has no model to resize.");
+    const state = await this.manager(cfg, "STATUS", 30);
+    const leases: unknown[] = Array.isArray(state.watchdog?.active_leases) ? state.watchdog.active_leases : [];
+    if (leases.length > 0) {
+      throw new Error(`A job holds a VRAM lease (${leases.join(", ")}), so Symon's model was left as it is. Try again when the job is done.`);
+    }
+    const key = String(state.active_model ?? cfg.defaultModel);
+    if (!/^[A-Za-z0-9._-]+$/.test(key)) throw new Error("The model manager reported a model name that can't be used in a command.");
+    const fit = await this.manager(cfg, "LLMFIT", 60);
+    const row = (Array.isArray(fit.models) ? fit.models : []).find((m: { key?: string }) => m.key === key);
+    if (!row) throw new Error(`The model manager has no VRAM fit for ${key}.`);
+    const target = Math.round(Number(fit.target_vram_mib));
+    let reply: { ctx_size?: number };
+    if (want === "fit") {
+      reply = await this.manager(cfg, `AUTO_VRAM ${key} ${target}`, 600);
+    } else {
+      const most = Number(row.recommended_ctx);
+      if (want > most) {
+        throw new Error(
+          `A ${count(want)}-token context doesn't fit the model manager's ${count(target)} MiB VRAM target for ${key}. The most that fits is ${count(most)}.`,
+        );
+      }
+      reply = await this.manager(cfg, `LOAD ${key} ${Math.floor(want)}`, 300);
+    }
+    this.cached = undefined;
+    return `Symon's context is now ${count(Number(reply.ctx_size))} tokens.`;
+  }
+
   search(query: string, maxChars: number, signal?: AbortSignal): Promise<{ context: string; matches: CodeMatch[] }> {
     return codeSearch(this.config(), query, maxChars, signal);
   }

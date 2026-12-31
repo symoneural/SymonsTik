@@ -8,7 +8,7 @@ SymonsTik is an extension for Antigravity IDE and VS Code. It counts tokens with
 - **Runs three kinds of model.** Claude goes through `sdks/anthropic-sdk-typescript` and OpenAI models through `sdks/openai-node`. Symon runs on your own GPU over zero-HTTP stdio, with no HTTP server and no TCP port.
 - **Fits prompts to Symon's context.** When a prompt is over Symon's context size, files and search results are cut by tokens and older turns are left out. The panel says what it cut. If the engine still counts more tokens than fit, SymonsTik cuts again from the engine's own count.
 - **Compares models.** "All" sends one message to the first ready model of each kind and shows the answers together.
-- **Shows the engine.** With Symon selected, the panel shows the loaded model, its context size, and VRAM, temperature, load and power as `nvidia-smi` reports them. If the model manager is running, you can swap models from the panel.
+- **Shows the engine.** With Symon selected, the panel shows the loaded model, its context size, and VRAM, temperature, load and power as `nvidia-smi` reports them. If the model manager is running, you can swap its model and change its context size from the panel.
 - **Searches your organization's code.** With "Org code search" on, matching code from the `symon-filter` index is sent along with each message.
 - **Edits with your approval.** A proposed edit opens as a diff. Nothing changes until you accept it.
 
@@ -46,7 +46,7 @@ SymonsTik reaches Symon the way your Antigravity connector plugin does, and it r
 
 A message takes one of two routes:
 
-1. **The model manager is running.** SymonsTik sends `CHAT` down `/tmp/symon-pipes/model-ctl.fifo`, so the model is not loaded a second time. The answer arrives whole, and edits are not available on this route.
+1. **The model manager is running.** SymonsTik sends `CHAT` down `/tmp/symon-pipes/model-ctl.fifo`, so the model is not loaded a second time. The answer arrives whole, and edits are not available on this route. The manager loads models with a 2,048-token context unless told otherwise, so the panel's **Context** menu asks it for a larger one: a fixed size, checked against the manager's own VRAM fit, or **Fit to VRAM**, which runs its `AUTO_VRAM`. A model that a job has leased VRAM from is left alone.
 2. **It is not running.** SymonsTik starts `symon-stdio` itself, if enough VRAM is free. Answers stream, and Symon can propose edits. The process is unloaded after 10 idle minutes, or with the **SymonsTik: Unload Symon From the GPU** command.
 
 SymonsTik looks for the engine's programs under `/home/google/symoneural-org`, then under `/home/google/Desktop/Antigravity-Projects`. To point it somewhere else, use Settings under **SymonsTik**, or `SYMON_STDIO_BIN`, `SYMON_MODEL_MGR`, `SYMON_GGUF_DIR`, `SYMON_DEFAULT_GGUF`, `SYMON_CTX_SIZE`, `SYMON_MIN_FREE_VRAM_MIB`, `SYMON_PIPE_DIR` and `SYMON_FILTER`.

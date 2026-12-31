@@ -80,11 +80,12 @@ const handle = {
     if ($("model").value !== m.picked) pick(); else showNote();
 
     $("send").hidden = m.running; $("stop").hidden = !m.running;
+    $("send").disabled = m.managing;
     $("engine").hidden = !m.engine;
     if (m.engine) {
       $("engineText").textContent = m.engine.text;
-      $("swap").hidden = !m.engine.models.length;
-      $("swap").disabled = m.running;
+      $("swap").hidden = $("ctx").hidden = !m.engine.models.length;
+      $("swap").disabled = $("ctx").disabled = m.running || m.managing;
       const models = JSON.stringify(m.engine.models);
       if (models !== swapKey) {
         swapKey = models;
@@ -142,7 +143,7 @@ addEventListener("message", (e) => handle[e.data.type]?.(e.data));
 $("form").onsubmit = (e) => {
   e.preventDefault();
   const text = $("prompt").value.trim(), t = current();
-  if (!text || !t || $("send").hidden) return;
+  if (!text || !t || $("send").hidden || $("send").disabled) return;
   if (!t.ready) return showNote();
   vscode.postMessage({ type: "send", text, effort: $("effort").value });
   $("prompt").value = "";
@@ -158,6 +159,10 @@ $("model").onchange = pick;
 $("swap").onchange = () => {
   if ($("swap").value) vscode.postMessage({ type: "swap", key: $("swap").value });
   $("swap").value = "";
+};
+$("ctx").onchange = () => {
+  if ($("ctx").value) vscode.postMessage({ type: "context", value: $("ctx").value });
+  $("ctx").value = "";
 };
 $("refresh").onclick = () => vscode.postMessage({ type: "refreshEngine" });
 $("stop").onclick = () => vscode.postMessage({ type: "stop" });

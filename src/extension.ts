@@ -42,6 +42,7 @@ class Chat implements vscode.WebviewViewProvider {
   private draft = "";
   private seq = 0;
   private poll?: ReturnType<typeof setInterval>;
+  private managing = false;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.edits = new Edits(context);
@@ -83,7 +84,9 @@ class Chat implements vscode.WebviewViewProvider {
 <input id="why" aria-label="Reason for rejecting" placeholder="Reason for rejecting (optional)"></section>
 <form id="form">
 <div id="engine" hidden><span id="engineText" role="status"></span>
-<select id="swap" aria-label="Swap Symon's model" hidden></select><button id="refresh" type="button" class="second">Refresh</button></div>
+<select id="swap" aria-label="Swap Symon's model" hidden></select>
+<select id="ctx" aria-label="Change Symon's context size" hidden><option value="">Context</option><option value="2048">2,048</option><option value="4096">4,096</option><option value="8192">8,192</option><option value="16384">16,384</option><option value="32768">32,768</option><option value="fit">Fit to VRAM</option></select>
+<button id="refresh" type="button" class="second">Refresh</button></div>
 <div id="files"></div>
 <textarea id="prompt" rows="3" aria-label="Message" placeholder="Ask about your code, or for a change"></textarea>
 <p id="meter" role="status"></p>
@@ -111,6 +114,7 @@ class Chat implements vscode.WebviewViewProvider {
     else if (m.type === "attach") await this.pickFiles();
     else if (m.type === "refreshEngine") void this.refreshEngine();
     else if (m.type === "swap") await this.swap(String(m.key));
+    else if (m.type === "context") await this.resize(String(m.value));
   }
 
   // ----- targets -----
@@ -187,12 +191,35 @@ class Chat implements vscode.WebviewViewProvider {
   }
 
   private async swap(key: string): Promise<void> {
-    if (this.running || !key) return;
-    this.post({ type: "info", text: `Swapping Symon to ${key}.` });
+    if (!key) return;
+    await this.manage(`Swapping Symon to ${key}.`, () => this.symon.swap(key));
+  }
+
+  /** Asks the model manager to reload its model with another context size. */
+  private async resize(value: string): Promise<void> {
+    const want = value === "fit" ? "fit" : Number(value);
+    if (want !== "fit" && !(Number.isInteger(want) && want >= 512 && want <= 1_048_576)) return;
+    await this.manage(
+      want === "fit"
+        ? "Asking the model manager to fit Symon's context to VRAM. The model reloads."
+        : `Asking the model manager to reload Symon with a ${n(want)}-token context.`,
+      () => this.symon.resize(want),
+    );
+  }
+
+  /** Runs one model manager change at a time, and says in the panel how it went. */
+  private async manage(start: string, change: () => Promise<string>): Promise<void> {
+    if (this.running || this.managing) return;
+    this.managing = true;
+    this.sendState();
+    this.post({ type: "info", text: start });
     try {
-      this.post({ type: "info", text: await this.symon.swap(key) });
+      this.post({ type: "info", text: await change() });
     } catch (e) {
       this.post({ type: "info", text: (e as Error).message, error: true });
+    } finally {
+      this.managing = false;
+      this.sendState();
     }
     await this.refreshEngine();
   }
@@ -404,6 +431,7 @@ class Chat implements vscode.WebviewViewProvider {
       targets: this.targets(),
       picked: this.target,
       running: Boolean(this.running),
+      managing: this.managing,
       open: this.shownOpen()?.label,
       useOpen: this.useOpenFile,
       files: this.attachments.map((a) => a.label),
@@ -431,7 +459,7 @@ class Chat implements vscode.WebviewViewProvider {
 
   private async send(text: string, effort?: Effort): Promise<void> {
     const picked = this.picked();
-    if (this.running || !text.trim() || !picked?.ready) return;
+    if (this.running || this.managing || !text.trim() || !picked?.ready) return;
     const targets = picked.provider === "all" ? this.firstReady(this.targets()) : [picked];
     const run = (this.running = new AbortController());
     this.draft = "";
