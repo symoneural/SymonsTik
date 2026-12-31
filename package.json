@@ -2,7 +2,7 @@
   "name": "symonstik",
   "displayName": "SymonsTik",
   "description": "Count tokens with your tiktoken fork, then run Claude, GPT-6.3 Astra or the Symon engine beside your code.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "symoneural",
   "private": true,
   "repository": {
