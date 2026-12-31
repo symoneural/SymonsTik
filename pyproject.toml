@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "symonstik"
+version = "0.1.0"
+description = "Local front end for an agent that fixes Yocto builds, driven by Claude or GPT-6.3 Astra"
+requires-python = ">=3.10"
+dependencies = [
+  "anthropic>=2.25",
+  "openai-agents",
+  "tiktoken>=0.14",
+]
+
+[project.optional-dependencies]
+voice = ["openai-whisper>=20250625", "torch", "triton>=3.9"]
+test = ["pytest"]
+
+[project.scripts]
+symonstik = "symonstik.web:main"
+
+[tool.setuptools]
+packages = ["symonstik"]
+
+[tool.setuptools.package-data]
+symonstik = ["index.html"]
