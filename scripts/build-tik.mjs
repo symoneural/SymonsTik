@@ -1,6 +1,7 @@
 // Builds the tokenizer from the tiktoken fork: Rust core -> WebAssembly, plus the encoding tables.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(root, "dist", "tik");
 const encodings = process.argv.slice(2);
 
-function run(command, args, hint) {
-  const result = spawnSync(command, args, { cwd: root, stdio: "inherit" });
+function run(command, args, hint, env = process.env) {
+  const result = spawnSync(command, args, { cwd: root, stdio: "inherit", env });
   if (result.error?.code === "ENOENT") {
     console.error(`\n${command} was not found. ${hint}`);
     process.exit(1);
@@ -20,11 +21,17 @@ function run(command, args, hint) {
   }
 }
 
+// Keep this machine's folder names out of the binary, so the same source builds the same file anywhere.
+const flags = process.env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? process.env.RUSTFLAGS?.split(/\s+/).filter(Boolean) ?? [];
+const cargoHome = process.env.CARGO_HOME ?? path.join(os.homedir(), ".cargo");
+flags.push(`--remap-path-prefix=${root}=.`, `--remap-path-prefix=${cargoHome}=cargo`);
+
 mkdirSync(out, { recursive: true });
 run(
   "cargo",
   ["build", "--release", "--target", "wasm32-unknown-unknown", "--manifest-path", "tik/Cargo.toml"],
   "The tokenizer needs Rust with the WebAssembly target: rustup target add wasm32-unknown-unknown",
+  { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
 );
 copyFileSync(
   path.join(root, "tik", "target", "wasm32-unknown-unknown", "release", "symonstik_tik.wasm"),

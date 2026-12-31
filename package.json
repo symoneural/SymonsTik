@@ -194,7 +194,7 @@
     "check": "tsc --noEmit",
     "build:tik": "node scripts/build-tik.mjs o200k_base",
     "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --keep-names --external:vscode --outfile=dist/extension.js --metafile=dist/meta.json",
-    "test": "esbuild src/tik.ts --bundle --platform=node --format=esm --outfile=dist/test/tik.mjs --log-level=warning && node --test test/*.test.mjs",
+    "test": "npm run build:tik && esbuild src/tik.ts --bundle --platform=node --format=esm --outfile=dist/test/tik.mjs --log-level=warning && node --test test/*.test.mjs",
     "vscode:prepublish": "npm run check && npm run build:tik && npm run build -- --minify",
     "package": "vsce package --no-dependencies --out symonstik.vsix",
     "notices": "npm run build && node scripts/notices.mjs"
