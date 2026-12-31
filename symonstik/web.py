@@ -22,14 +22,14 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 class Session:
     """One run at a time. The page polls `state`; the agent thread calls `emit` and `ask`."""
 
-    def __init__(self, layer: str, auto: bool, max_turns: int):
+    def __init__(self, layers: list[str], auto: bool, max_turns: int):
         self.cond = threading.Condition()
         self.events: list[dict] = []
         self.pending: dict | None = None
         self.answer: tuple[bool, str] | None = None
         self.running = False
         self.max_turns = max_turns
-        self.box = Toolbox(layer, self.emit, self.ask, auto)
+        self.box = Toolbox(layers, self.emit, self.ask, auto)
 
     def emit(self, kind: str, text: str) -> None:
         with self.cond:
@@ -93,7 +93,7 @@ class Session:
                 "events": self.events[since : since + 2000],
                 "running": self.running,
                 "pending": self.pending,
-                "layer": str(self.box.layer),
+                "layer": ", ".join(p.name for p in self.box.editable),
                 "auto": self.box.auto,
                 "agents": {k: {"model": a.MODEL, "ready": a.available()} for k, a in AGENTS.items()},
                 "voice": voice.available(),
@@ -179,7 +179,7 @@ def handler(session: Session, token: str, port: int):
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="symonstik", description=__doc__)
-    p.add_argument("--layer", required=True, help="the one layer the agent may edit")
+    p.add_argument("--layer", action="append", required=True, help="a layer the agent may edit; repeat for more")
     p.add_argument("--port", type=int, default=4100)
     p.add_argument("--max-turns", type=int, default=200)
     p.add_argument("--auto", action="store_true", help="apply edits without asking (needs a clean git tree)")

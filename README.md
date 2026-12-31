@@ -31,7 +31,7 @@ Don't activate the virtual environment. BitBake should keep using your system Py
 source oe-init-build-env
 export ANTHROPIC_API_KEY=...   # for Claude
 export OPENAI_API_KEY=...      # for Astra
-~/symonstik-venv/bin/symonstik --layer ../meta-yours
+~/symonstik-venv/bin/symonstik --layer ../meta-yours   # repeat --layer for more
 ```
 
 Open the link it prints. If the build machine is remote, forward the port first, then open the same link on your computer:
@@ -42,8 +42,8 @@ ssh -L 4100:127.0.0.1:4100 you@build-machine
 
 | Option | Meaning |
 | --- | --- |
-| `--layer PATH` | The one layer the agent may edit. Required, and must be in `bblayers.conf`. |
-| `--auto` | Apply edits without asking. The layer must be in git with nothing uncommitted. |
+| `--layer PATH` | A layer the agent may edit. Required, must be in `bblayers.conf`, and can be repeated. |
+| `--auto` | Apply edits without asking. Each `--layer` must be in git with nothing uncommitted. |
 | `--max-turns N` | Safety stop. Default 200. |
 | `--port N` | Default 4100. |
 
@@ -57,7 +57,7 @@ ssh -L 4100:127.0.0.1:4100 you@build-machine
 
 ## What it can and can't do
 
-- It edits only inside `--layer`, and asks first unless you pass `--auto`.
+- It edits only inside the layers you pass with `--layer`, and asks first unless you pass `--auto`.
 - It reads only your configured layers, the build directory and `TMPDIR`.
 - It has no general shell. API keys are removed from the build environment.
 - "Full build passed" comes from BitBake's exit code, not from the model.

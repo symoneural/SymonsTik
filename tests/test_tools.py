@@ -10,7 +10,7 @@ from symonstik.tokens import clip, count
 from symonstik.tools import Toolbox
 
 STUBS = {
-    "bitbake-layers": 'if [ "$1" = show-layers ]; then printf "layer  path  priority\\n=====\\ncore  %s  5\\nmine  %s  6\\n" "$CORE" "$MINE"; fi',
+    "bitbake-layers": 'if [ "$1" = show-layers ]; then printf "layer  path  priority\\n=====\\ncore  %s  5\\nmine  %s  $ROW\\n" "$CORE" "$MINE"; fi',
     "bitbake-getvar": 'echo "$BUILDDIR/tmp"',
     "bitbake": 'env > "$BUILDDIR/env.txt"; echo "ERROR: Logfile of failure stored in: $BUILDDIR/log.txt"; [ -e "$MINE/fixed" ]',
 }
@@ -29,18 +29,25 @@ def make(tmp_path, monkeypatch):
         (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
         (bin_dir / name).chmod(0o755)
     for k, v in {"PATH": f"{bin_dir}:{os.environ['PATH']}", "BUILDDIR": build, "CORE": core, "MINE": mine,
-                 "ANTHROPIC_API_KEY": "key-a", "OPENAI_API_KEY": "key-o"}.items():
+                 "ROW": "6", "ANTHROPIC_API_KEY": "key-a", "OPENAI_API_KEY": "key-o"}.items():
         monkeypatch.setenv(k, str(v))
 
-    def build_box(answer=(True, ""), auto=False):
+    def build_box(answer=(True, ""), auto=False, extra=()):
         asked = []
-        box = Toolbox(str(mine), lambda *_: None, lambda r: (asked.append(r), answer)[1], auto)
+        box = Toolbox([str(mine), *extra], lambda *_: None, lambda r: (asked.append(r), answer)[1], auto)
         box.start("hello")
         tools = {f.__name__: f for f in box.functions()}
         return box, tools, asked
 
     build_box.root = tmp_path
     return build_box
+
+
+@pytest.mark.parametrize("row", ["6", "1        core", "None   "])
+def test_reads_old_and_new_show_layers_output(make, monkeypatch, row):
+    monkeypatch.setenv("ROW", row)  # Scarthgap prints a priority; newer releases print version and dependencies
+    box, _, _ = make()
+    assert [p.name for p in box.layers] == ["core", "mine"]
 
 
 def test_reads_stay_inside(make):
@@ -60,6 +67,17 @@ def test_edits_stay_in_layer(make):
     assert not asked
     assert "Saved" in edit(path=str(make.root / "mine/new/b.bb"), old_text="", new_text="hi", reason="r")
     assert len(asked) == 1
+
+
+def test_several_layers_can_be_editable(make):
+    core = make.root / "core"
+    (core / "conf").mkdir()
+    (core / "conf/layer.conf").write_text("")
+    _, tools, _ = make(extra=[str(core)])
+    edit = tools["edit_file"]
+    assert "Saved" in edit(path=str(core / "a.bb"), old_text="core", new_text="x", reason="r")
+    assert "Saved" in edit(path=str(make.root / "mine/c.bb"), old_text="", new_text="x", reason="r")
+    assert "outside" in edit(path=str(make.root / "secret"), old_text="nope", new_text="x", reason="r")
 
 
 def test_rejected_edit_changes_nothing(make):

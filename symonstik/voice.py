@@ -7,7 +7,7 @@ import threading
 
 VOCAB = (
     "Yocto, BitBake, bbappend, recipe, meta layer, do_compile, do_install, sstate, "
-    "SRC_URI, Scarthgap, Kirkstone, Wrynose, busybox, systemd, U-Boot, device tree."
+    "SRC_URI, Scarthgap, Kirkstone, Blacksail, busybox, systemd, U-Boot, device tree."
 )
 _lock = threading.Lock()
 _model = None
