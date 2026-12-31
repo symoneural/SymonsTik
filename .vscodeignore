@@ -1,5 +1,10 @@
 **
 !dist/extension.js
+!dist/tik/tik.wasm
+!dist/tik/encodings.json
+!dist/tik/*.tikbin
 !media/**
 !README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
 !package.json

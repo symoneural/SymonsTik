@@ -1,0 +1,21 @@
+[package]
+name = "symonstik-tik"
+version = "0.2.0"
+edition = "2021"
+publish = false
+description = "WebAssembly build of the tiktoken fork's BPE core, for the SymonsTik extension"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The fork is the tokenizer. This crate only gives it a C ABI that WebAssembly can export.
+tiktoken = { path = "../sdks/tiktoken", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,8 +1,8 @@
 {
   "name": "symonstik",
   "displayName": "SymonsTik",
-  "description": "Chat with Claude and GPT-6.3 Astra beside your code, on your own API keys.",
-  "version": "0.1.0",
+  "description": "Count tokens with your tiktoken fork, then run Claude, GPT-6.3 Astra or the Symon engine beside your code.",
+  "version": "0.2.0",
   "publisher": "symoneural",
   "private": true,
   "repository": {
@@ -58,6 +58,11 @@
       {
         "command": "symonstik.attachSelection",
         "title": "Attach Selection to Chat",
+        "category": "SymonsTik"
+      },
+      {
+        "command": "symonstik.unloadSymon",
+        "title": "Unload Symon From the GPU",
         "category": "SymonsTik"
       }
     ],
@@ -116,15 +121,83 @@
             "gpt-6.2-sol"
           ],
           "description": "OpenAI model IDs to offer. Uses OPENAI_API_KEY."
+        },
+        "symonstik.symon.sshTarget": {
+          "type": "string",
+          "default": "auto",
+          "scope": "machine",
+          "description": "Where the Symon engine runs. auto: this machine, or the symon-msi SSH alias when this machine's name contains \"alien\". local: always this machine. Anything else is used as an SSH alias."
+        },
+        "symonstik.symon.stdioBin": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to symon-stdio on the engine host. Empty uses SYMON_STDIO_BIN, then the organization's default path."
+        },
+        "symonstik.symon.modelManager": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to symon_model_mgr.py on the engine host. Empty uses SYMON_MODEL_MGR, then the organization's default path."
+        },
+        "symonstik.symon.filterScript": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to symon_filter.py on the engine host. Empty uses SYMON_FILTER, then its place beside the model manager."
+        },
+        "symonstik.symon.ggufDir": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Folder of GGUF models on the engine host. Empty uses SYMON_GGUF_DIR, then /home/google/models/symon-gguf."
+        },
+        "symonstik.symon.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "GGUF file to load when SymonsTik starts symon-stdio itself. Empty uses SYMON_DEFAULT_GGUF, then the organization's default model."
+        },
+        "symonstik.symon.contextSize": {
+          "type": "number",
+          "default": 0,
+          "scope": "machine",
+          "description": "Context size when SymonsTik starts symon-stdio itself. 0 uses SYMON_CTX_SIZE, then 8192.",
+          "minimum": 0
+        },
+        "symonstik.symon.maxTokens": {
+          "type": "number",
+          "default": 1024,
+          "scope": "machine",
+          "description": "Most tokens Symon may use for one reply. Never more than half the context size.",
+          "minimum": 16
+        },
+        "symonstik.symon.temperature": {
+          "type": "number",
+          "default": 0.6,
+          "scope": "machine",
+          "description": "Sampling temperature for Symon.",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "symonstik.symon.idleUnloadMinutes": {
+          "type": "number",
+          "default": 10,
+          "scope": "machine",
+          "description": "Unload a symon-stdio that SymonsTik started after this many idle minutes, to free its VRAM. 0 keeps it loaded.",
+          "minimum": 0
         }
       }
     }
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --keep-names --external:vscode --outfile=dist/extension.js",
-    "vscode:prepublish": "npm run check && npm run build -- --minify",
-    "package": "vsce package --no-dependencies --out symonstik.vsix"
+    "build:tik": "node scripts/build-tik.mjs o200k_base",
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --keep-names --external:vscode --outfile=dist/extension.js --metafile=dist/meta.json",
+    "test": "esbuild src/tik.ts --bundle --platform=node --format=esm --outfile=dist/test/tik.mjs --log-level=warning && node --test test/*.test.mjs",
+    "vscode:prepublish": "npm run check && npm run build:tik && npm run build -- --minify",
+    "package": "vsce package --no-dependencies --out symonstik.vsix",
+    "notices": "npm run build && node scripts/notices.mjs"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0",
@@ -135,5 +208,6 @@
     "json-schema-to-ts": "^3.1.1",
     "standardwebhooks": ">=1.0.0 <1.4.0",
     "typescript": "^7.1.2"
-  }
+  },
+  "license": "MIT"
 }

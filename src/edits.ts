@@ -20,8 +20,11 @@ export class Edits implements vscode.TextDocumentContentProvider {
     return this.texts.get(uri.query) ?? "";
   }
 
-  /** `attached` maps the paths the model was shown to their files. Only those, and new files, can change. */
-  tool(attached: () => Map<string, vscode.Uri>, approve: Approve): Tool {
+  /**
+   * `attached` maps the paths the model was shown to their files. Only those, and new files, can change.
+   * `whole` says whether the model was shown all of a file, and not a selection or a cut-down copy.
+   */
+  tool(attached: () => Map<string, vscode.Uri>, whole: (name: string) => boolean, approve: Approve): Tool {
     return {
       name: "edit_file",
       description:
@@ -30,18 +33,33 @@ export class Edits implements vscode.TextDocumentContentProvider {
         type: "object",
         properties: {
           path: { type: "string", description: "The attached file's path exactly as shown, or a new workspace-relative path." },
-          old_text: { type: "string", description: "Text to replace. It must occur exactly once. Empty to create a new file." },
+          old_text: { type: "string", description: "The exact text to replace, copied from the file. It must occur exactly once. Leave it empty only to create a file that doesn't exist yet." },
           new_text: { type: "string", description: "The replacement, or the whole content of a new file." },
           reason: { type: "string", description: "One sentence for the user on what this changes and why." },
         },
         required: ["path", "old_text", "new_text", "reason"],
         additionalProperties: false,
       },
-      run: async ({ path: name, old_text, new_text, reason }) => {
+      run: async (input) => {
+        const { path: name, new_text } = input;
+        if (typeof name !== "string" || !name || typeof new_text !== "string") {
+          throw new Error("edit_file needs path, old_text, new_text and reason");
+        }
+        const old_text = typeof input.old_text === "string" ? input.old_text : "";
+        const reason = typeof input.reason === "string" ? input.reason : "";
         const uri = attached().get(name);
-        if (!old_text) return this.create(name, new_text, reason, approve);
-        if (!uri) throw new Error(`${name} isn't attached. Ask the user to attach it.`);
-        return this.change(uri, name, old_text, new_text, reason, approve);
+        if (old_text) {
+          if (!uri) throw new Error(`${name} isn't attached. Ask the user to attach it.`);
+          return this.change(uri, name, old_text, new_text, reason, approve);
+        }
+        if (!uri) return this.create(name, new_text, reason, approve);
+        // Smaller models often send a whole file back in place of the text to replace. That is only
+        // safe to offer as an edit when the model was shown the whole file. Refused before any diff
+        // is shown, so the model can try again.
+        if (!whole(name)) {
+          throw new Error(`${name} already exists, and you were shown only part of it. Set old_text to the exact text to replace.`);
+        }
+        return this.rewrite(uri, name, new_text, reason, approve);
       },
     };
   }
@@ -74,6 +92,29 @@ export class Edits implements vscode.TextDocumentContentProvider {
     return `Changed ${name}`;
   }
 
+  /** Replaces a whole attached file with the text the model sent back for it. */
+  private async rewrite(uri: vscode.Uri, name: string, newText: string, reason: string, approve: Approve) {
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const nl = doc.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const before = doc.getText();
+    let after = newText.replace(/\r\n/g, "\n").replace(/\n/g, nl);
+    if (before.endsWith(nl) && !after.endsWith(nl)) after += nl; // models tend to drop the last line break
+    if (after === before) throw new Error("new_text is the same as the file, so nothing would change");
+    if (before.length > 2000 && after.length < before.length / 2) {
+      throw new Error("new_text is much shorter than the file. To change part of the file, set old_text to the exact text to replace.");
+    }
+    const { ok, why } = await this.review(before, after, name, reason, approve);
+    if (!ok) throw new Error(why);
+
+    if (doc.getText() !== before) throw new Error(`${name} changed while the edit was being reviewed. Propose the edit again.`);
+    const wasDirty = doc.isDirty;
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, new vscode.Range(doc.positionAt(0), doc.positionAt(before.length)), after);
+    if (!(await vscode.workspace.applyEdit(edit))) throw new Error("the editor refused the edit");
+    if (!wasDirty) await doc.save(); // don't save the user's own unfinished changes
+    return `Changed ${name}`;
+  }
+
   private async create(name: string, text: string, reason: string, approve: Approve) {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) throw new Error("open a folder first to create files");
@@ -82,7 +123,10 @@ export class Edits implements vscode.TextDocumentContentProvider {
       throw new Error("new files must be inside the workspace");
     }
     const uri = vscode.Uri.joinPath(folder.uri, rel);
-    const { ok, why } = await this.review("", text, rel, reason, approve);
+    if (await vscode.workspace.fs.stat(uri).then(() => true, () => false)) {
+      throw new Error(`${rel} already exists. Ask the user to attach it, then set old_text to the exact text to replace.`);
+    }
+    const { ok, why } = await this.review("", text, rel, reason, approve, "new file");
     if (!ok) throw new Error(why);
     const edit = new vscode.WorkspaceEdit();
     edit.createFile(uri, { overwrite: false, contents: new TextEncoder().encode(text) });
@@ -91,13 +135,13 @@ export class Edits implements vscode.TextDocumentContentProvider {
     return `Created ${rel}`;
   }
 
-  private async review(before: string, after: string, name: string, reason: string, approve: Approve) {
+  private async review(before: string, after: string, name: string, reason: string, approve: Approve, kind = "proposed edit") {
     const [left, right] = [before, after].map((text) => {
       const query = String(this.next++);
       this.texts.set(query, text);
       return vscode.Uri.from({ scheme: SCHEME, path: "/" + name, query }); // the path gives syntax highlighting
     });
-    await vscode.commands.executeCommand("vscode.diff", left, right, `${path.basename(name)} (proposed edit)`, { preview: true });
+    await vscode.commands.executeCommand("vscode.diff", left, right, `${path.basename(name)} (${kind})`, { preview: true });
     try {
       return await approve({ file: name, reason });
     } finally {

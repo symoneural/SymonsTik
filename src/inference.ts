@@ -1,8 +1,10 @@
 // Runs one question against Claude or an OpenAI model, including any tool calls it makes.
+// The Symon target has its own runner in symon/runtime.ts and shares these types.
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 
-export type Provider = "claude" | "openai";
+export type Provider = "claude" | "openai" | "symon";
+export type CloudProvider = Exclude<Provider, "symon">;
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface Turn { user: string; assistant: string }
 export interface Tool {
@@ -16,26 +18,29 @@ export interface Request {
   model: string;
   effort?: Effort;
   system: string;
+  /** The system prompt to use where tools can't run. */
+  plainSystem?: string;
   history: Turn[];
   prompt: string;
   tools: Tool[];
   signal: AbortSignal;
   onText(delta: string): void;
 }
-export interface Usage { input: number; output: number }
+export interface Usage { input: number; output: number; detail?: string }
 
 const MAX_STEPS = 100;
-export const KEY_NAME: Record<Provider, string> = { claude: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" };
-export const hasKey = (p: Provider) => Boolean(process.env[KEY_NAME[p]]);
+export const KEY_NAME: Record<CloudProvider, string> = { claude: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" };
+export const hasKey = (p: CloudProvider) => Boolean(process.env[KEY_NAME[p]]);
 
-export function ask(req: Request): Promise<Usage> {
+export async function ask(req: Request): Promise<Usage> {
+  if (req.provider === "symon") throw new Error("Symon runs through symon/runtime.ts.");
   if (!hasKey(req.provider)) {
     throw new Error(`${KEY_NAME[req.provider]} isn't set. Add it to your shell profile, then quit and reopen the editor.`);
   }
   return req.provider === "claude" ? askClaude(req) : askOpenAI(req);
 }
 
-async function runTool(req: Request, name: string, input: unknown): Promise<string> {
+export async function runTool(req: Request, name: string, input: unknown): Promise<string> {
   req.signal.throwIfAborted();
   const tool = req.tools.find((t) => t.name === name);
   if (!tool) return `Error: there is no tool called ${name}`;

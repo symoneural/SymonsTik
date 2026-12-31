@@ -6,3 +6,7 @@
 	path = sdks/anthropic-sdk-typescript
 	url = https://github.com/symonsaycode/anthropic-sdk-typescript
 	branch = main
+[submodule "sdks/tiktoken"]
+	path = sdks/tiktoken
+	url = https://github.com/symonsaycode/tiktoken
+	branch = main

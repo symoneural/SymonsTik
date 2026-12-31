@@ -1,7 +1,10 @@
 const vscode = acquireVsCodeApi();
 const $ = (id) => document.getElementById(id);
 const log = $("log");
-let answer = null, raw = "", models = [], frame = 0;
+const streams = new Map();
+let targets = [];
+let countTimer = 0;
+let targetsKey = "", swapKey = "";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -9,16 +12,16 @@ function el(tag, cls, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 function add(node) {
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const stick = atEnd();
   log.append(node);
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  if (stick) log.scrollTop = log.scrollHeight;
 }
 // Code fences become blocks. Everything is set as text, so model output can't inject HTML.
-function render() {
-  frame = 0;
-  if (!answer) return;
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+function draw(s) {
+  s.frame = 0;
+  const stick = atEnd();
   const parts = [];
   let code = null, buf = [];
   const flush = () => {
@@ -27,65 +30,136 @@ function render() {
     else if (text.trim()) parts.push(el("div", "text", text.replace(/^\n+|\n+$/g, "").replace(/\n{3,}/g, "\n\n")));
     buf = [];
   };
-  for (const line of raw.split("\n")) {
+  for (const line of s.raw.split("\n")) {
     const fence = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (code === null && fence) { flush(); code = fence; }
     else if (code !== null && fence && fence[0] === code[0] && fence.length >= code.length && line.trim() === fence) { flush(); code = null; }
     else buf.push(line);
   }
   flush();
-  answer.replaceChildren(...parts);
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  s.box.replaceChildren(...parts);
+  if (stick) log.scrollTop = log.scrollHeight;
 }
+const schedule = (s) => { s.frame ||= requestAnimationFrame(() => draw(s)); };
 function chip(text, title, off, onclick) {
   const b = el("button", "chip" + (off ? " off" : ""), text);
   b.type = "button"; b.title = title; b.onclick = onclick;
   return b;
 }
-function pickNote() {
-  const m = models[$("model").value];
-  $("note").textContent = m && !m.ready ? `${m.key} isn't set. Add it to your shell profile, then quit and reopen the editor.` : "";
+const current = () => targets.find((t) => t.id === $("model").value);
+function showNote() {
+  const t = current();
+  $("note").textContent = t && !t.ready ? t.note : "";
+  $("effort").disabled = !t || t.provider === "symon";
+}
+function pick() {
+  vscode.setState({ target: $("model").value });
+  showNote();
+  vscode.postMessage({ type: "pick", target: $("model").value, text: $("prompt").value });
 }
 
 const handle = {
   state(m) {
-    const now = models[$("model").value]?.id ?? vscode.getState()?.model;
-    models = m.models;
-    $("model").replaceChildren(...models.map((x, i) => new Option(x.id + (x.ready ? "" : " (no key)"), i)));
-    const keep = models.findIndex((x) => x.id === now), ready = models.findIndex((x) => x.ready);
-    $("model").value = keep >= 0 ? keep : Math.max(ready, 0);
-    pickNote();
+    const before = $("model").value || vscode.getState()?.target;
+    targets = m.targets;
+    // Rebuild the list only when it changed, so a status refresh never closes an open menu.
+    const key = JSON.stringify(targets.map((t) => [t.id, t.label, t.ready]));
+    if (key !== targetsKey) {
+      targetsKey = key;
+      const groups = new Map();
+      for (const t of targets) groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+      $("model").replaceChildren(...[...groups].map(([name, list]) => {
+        const group = document.createElement("optgroup");
+        group.label = name;
+        group.append(...list.map((t) => new Option(t.label + (t.ready ? "" : " (not ready)"), t.id)));
+        return group;
+      }));
+      const keep = targets.find((t) => t.id === before) ?? targets.find((t) => t.ready && t.id !== "all") ?? targets[0];
+      if (keep) $("model").value = keep.id;
+    }
+    if ($("model").value !== m.picked) pick(); else showNote();
+
     $("send").hidden = m.running; $("stop").hidden = !m.running;
+    $("engine").hidden = !m.engine;
+    if (m.engine) {
+      $("engineText").textContent = m.engine.text;
+      $("swap").hidden = !m.engine.models.length;
+      $("swap").disabled = m.running;
+      const models = JSON.stringify(m.engine.models);
+      if (models !== swapKey) {
+        swapKey = models;
+        $("swap").replaceChildren(new Option("Swap model", ""), ...m.engine.models.map((x) => new Option(x.label, x.key)));
+      }
+    }
     const chips = m.files.map((f) => chip(f + "  ×", "Remove " + f, false, () => vscode.postMessage({ type: "detach", label: f })));
     if (m.open && !m.files.includes(m.open)) {
       chips.unshift(chip(m.open, m.useOpen ? "The open file is sent. Click to leave it out." : "The open file isn't sent. Click to include it.",
         !m.useOpen, () => vscode.postMessage({ type: "toggleOpen" })));
     }
     chips.push(chip("+ File", "Attach files", false, () => vscode.postMessage({ type: "attach" })));
+    if (m.org.available) {
+      chips.push(chip("Org code search", m.org.on
+        ? "On: matching code from your organization index is sent with each message. Click to turn off."
+        : "Off. Click to send matching code from your organization index with each message.",
+        !m.org.on, () => vscode.postMessage({ type: "toggleOrg" })));
+    }
     $("files").replaceChildren(...chips);
   },
+  tokens(m) { $("meter").textContent = m.text; $("meter").classList.toggle("over", Boolean(m.over)); },
   user(m) { add(el("div", "user", m.text)); log.scrollTop = log.scrollHeight; },
-  start(m) { add(el("div", "model", m.model)); raw = ""; answer = el("div"); add(answer); },
-  delta(m) { raw += m.text; frame ||= requestAnimationFrame(render); },
+  info(m) { add(el("div", "info" + (m.error ? " error" : ""), m.text)); },
+  start(m) {
+    const s = { raw: "", frame: 0, box: el("div") };
+    streams.set(m.id, s);
+    add(el("div", "model", m.label));
+    add(s.box);
+    s.wait = el("div", "info", "Working");
+    add(s.wait);
+  },
+  delta(m) { const s = streams.get(m.id); if (!s) return; s.wait?.remove(); s.wait = null; s.raw += m.text; schedule(s); },
   propose(m) { $("file").textContent = m.file; $("reason").textContent = m.reason; $("why").value = ""; $("ask").hidden = false; },
-  decided(m) { $("ask").hidden = true; raw += `\n\n${m.ok ? "Edited" : "Rejected edit to"} ${m.file}\n\n`; frame ||= requestAnimationFrame(render); },
-  end(m) { if (!answer) return; cancelAnimationFrame(frame); render(); add(el("div", "note" + (m.error ? " error" : ""), m.note)); answer = null; },
-  clear() { log.replaceChildren(); answer = null; },
+  decided(m) {
+    $("ask").hidden = true;
+    const s = streams.get(m.id);
+    if (!s) return;
+    s.raw += `\n\n${m.ok ? "Edited" : "Rejected edit to"} ${m.file}\n\n`;
+    schedule(s);
+  },
+  end(m) {
+    const s = streams.get(m.id);
+    if (!s) return;
+    cancelAnimationFrame(s.frame);
+    s.wait?.remove();
+    draw(s);
+    const note = el("div", "note" + (m.error ? " error" : ""), m.note);
+    s.box.after(note);
+    streams.delete(m.id);
+  },
+  clear() { log.replaceChildren(); streams.clear(); },
 };
 addEventListener("message", (e) => handle[e.data.type]?.(e.data));
 
 $("form").onsubmit = (e) => {
   e.preventDefault();
-  const text = $("prompt").value.trim(), m = models[$("model").value];
-  if (!text || !m || $("send").hidden) return;
-  if (!m.ready) return pickNote();
-  vscode.postMessage({ type: "send", text, provider: m.provider, model: m.id, effort: $("effort").value });
+  const text = $("prompt").value.trim(), t = current();
+  if (!text || !t || $("send").hidden) return;
+  if (!t.ready) return showNote();
+  vscode.postMessage({ type: "send", text, effort: $("effort").value });
   $("prompt").value = "";
 };
 $("prompt").onkeydown = (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
 };
-$("model").onchange = () => { vscode.setState({ model: models[$("model").value]?.id }); pickNote(); };
+$("prompt").oninput = () => {
+  clearTimeout(countTimer);
+  countTimer = setTimeout(() => vscode.postMessage({ type: "count", text: $("prompt").value }), 200);
+};
+$("model").onchange = pick;
+$("swap").onchange = () => {
+  if ($("swap").value) vscode.postMessage({ type: "swap", key: $("swap").value });
+  $("swap").value = "";
+};
+$("refresh").onclick = () => vscode.postMessage({ type: "refreshEngine" });
 $("stop").onclick = () => vscode.postMessage({ type: "stop" });
 $("yes").onclick = () => vscode.postMessage({ type: "decide", ok: true });
 $("no").onclick = () => vscode.postMessage({ type: "decide", ok: false, why: $("why").value });
