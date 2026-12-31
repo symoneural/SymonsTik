@@ -23,7 +23,7 @@ Then quit the IDE completely and reopen it. If a model still says "no key", star
 Build the extension (Node.js 22 or later):
 
 ```bash
-git clone https://github.com/symoneural/SymonsTik
+git clone --recurse-submodules --shallow-submodules https://github.com/symoneural/SymonsTik
 cd SymonsTik
 npm install
 npm run package
@@ -39,4 +39,25 @@ In the IDE, open the Command Palette, run **Extensions: Install from VSIX...**, 
 - This is a separate panel. It doesn't change the IDE's own model picker.
 - To change which models are listed, search for "SymonsTik" in Settings.
 
-Built on [anthropic-sdk-typescript](https://github.com/anthropics/anthropic-sdk-typescript) and [openai-node](https://github.com/openai/openai-node).
+## Change the SDKs
+
+The extension compiles straight from two forks, linked as submodules:
+
+| Folder | Fork |
+| --- | --- |
+| `sdks/openai-node` | [symonsaycode/openai-node](https://github.com/symonsaycode/openai-node) |
+| `sdks/anthropic-sdk-typescript` | [symonsaycode/anthropic-sdk-typescript](https://github.com/symonsaycode/anthropic-sdk-typescript) |
+
+Edit the code under either folder's `src/`, run `npm run package`, and install the new `symonstik.vsix`. The SDKs don't need a build of their own.
+
+To save an SDK change, commit and push inside its folder first. Then commit the updated `sdks/` pointer here:
+
+```bash
+cd sdks/openai-node
+git checkout main
+git commit -am "Describe the change"
+git push
+cd ../..
+git commit -am "Update openai-node"
+git push
+```

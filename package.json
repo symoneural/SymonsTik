@@ -5,45 +5,116 @@
   "version": "0.1.0",
   "publisher": "symoneural",
   "private": true,
-  "repository": { "type": "git", "url": "https://github.com/symoneural/SymonsTik.git" },
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["AI", "Chat"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/symoneural/SymonsTik.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
   "main": "./dist/extension.js",
   "activationEvents": [],
-  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
   "contributes": {
     "viewsContainers": {
-      "activitybar": [{ "id": "symonstik", "title": "SymonsTik", "icon": "media/icon.svg" }]
+      "activitybar": [
+        {
+          "id": "symonstik",
+          "title": "SymonsTik",
+          "icon": "media/icon.svg"
+        }
+      ]
     },
     "views": {
-      "symonstik": [{ "type": "webview", "id": "symonstik.chat", "name": "Chat", "icon": "media/icon.svg" }]
+      "symonstik": [
+        {
+          "type": "webview",
+          "id": "symonstik.chat",
+          "name": "Chat",
+          "icon": "media/icon.svg"
+        }
+      ]
     },
     "commands": [
-      { "command": "symonstik.newChat", "title": "New Chat", "category": "SymonsTik", "icon": "$(add)" },
-      { "command": "symonstik.attachFile", "title": "Attach File to Chat", "category": "SymonsTik" },
-      { "command": "symonstik.attachSelection", "title": "Attach Selection to Chat", "category": "SymonsTik" }
+      {
+        "command": "symonstik.newChat",
+        "title": "New Chat",
+        "category": "SymonsTik",
+        "icon": "$(add)"
+      },
+      {
+        "command": "symonstik.attachFile",
+        "title": "Attach File to Chat",
+        "category": "SymonsTik"
+      },
+      {
+        "command": "symonstik.attachSelection",
+        "title": "Attach Selection to Chat",
+        "category": "SymonsTik"
+      }
     ],
     "menus": {
-      "view/title": [{ "command": "symonstik.newChat", "when": "view == symonstik.chat", "group": "navigation" }],
+      "view/title": [
+        {
+          "command": "symonstik.newChat",
+          "when": "view == symonstik.chat",
+          "group": "navigation"
+        }
+      ],
       "editor/context": [
-        { "command": "symonstik.attachSelection", "when": "editorHasSelection", "group": "symonstik" },
-        { "command": "symonstik.attachFile", "when": "!editorHasSelection && resourceScheme == file", "group": "symonstik" }
+        {
+          "command": "symonstik.attachSelection",
+          "when": "editorHasSelection",
+          "group": "symonstik"
+        },
+        {
+          "command": "symonstik.attachFile",
+          "when": "!editorHasSelection && resourceScheme == file",
+          "group": "symonstik"
+        }
       ],
       "commandPalette": [
-        { "command": "symonstik.attachSelection", "when": "editorHasSelection" }
+        {
+          "command": "symonstik.attachSelection",
+          "when": "editorHasSelection"
+        }
       ]
     },
     "configuration": {
       "title": "SymonsTik",
       "properties": {
         "symonstik.claudeModels": {
-          "type": "array", "items": { "type": "string" }, "scope": "application",
-          "default": ["claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5"],
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "scope": "application",
+          "default": [
+            "claude-opus-5-6",
+            "claude-fable-5-2",
+            "claude-sonnet-5-6",
+            "claude-haiku-5-5"
+          ],
           "description": "Claude model IDs to offer. Uses ANTHROPIC_API_KEY."
         },
         "symonstik.openaiModels": {
-          "type": "array", "items": { "type": "string" }, "scope": "application",
-          "default": ["gpt-6.3-astra", "gpt-6.2-sol"],
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "scope": "application",
+          "default": [
+            "gpt-6.3-astra",
+            "gpt-6.2-sol"
+          ],
           "description": "OpenAI model IDs to offer. Uses OPENAI_API_KEY."
         }
       }
@@ -51,17 +122,18 @@
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --outfile=dist/extension.js",
+    "build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --keep-names --external:vscode --outfile=dist/extension.js",
     "vscode:prepublish": "npm run check && npm run build -- --minify",
     "package": "vsce package --no-dependencies --out symonstik.vsix"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
+    "@opentelemetry/api": "^1.10.0",
     "@types/node": "^20",
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "openai": "^7.83.0",
+    "json-schema-to-ts": "^3.1.1",
+    "standardwebhooks": ">=1.0.0 <1.4.0",
     "typescript": "^7.1.2"
   }
 }

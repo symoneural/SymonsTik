@@ -1,0 +1,8 @@
+[submodule "sdks/openai-node"]
+	path = sdks/openai-node
+	url = https://github.com/symonsaycode/openai-node
+	branch = main
+[submodule "sdks/anthropic-sdk-typescript"]
+	path = sdks/anthropic-sdk-typescript
+	url = https://github.com/symonsaycode/anthropic-sdk-typescript
+	branch = main
